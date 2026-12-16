@@ -6,8 +6,8 @@ export const SUPABASE_URL = 'https://ttjluprxeoxssgispjlm.supabase.co';        /
 export const SUPABASE_ANON_KEY = 'sb_publishable_6u6wHLw5o0Mo0RaOjMk3zw_DrqolX2A';   // the "anon public" key
 export const VAPID_PUBLIC_KEY = '';    // from `npx web-push generate-vapid-keys` (public key only)
 
-// Set to false once your own account exists (and turn off sign-ups in Supabase: Auth > Providers > Email).
-export const ALLOW_SIGNUP = false;
+// There is no sign-up in the app. Accounts are created in the Supabase dashboard (Authentication > Users > Add user),
+// and "Allow new users to sign up" stays off in Authentication > Sign In / Providers.
 
 export const DEMO = !SUPABASE_URL;
-export const APP_VERSION = '0.2.5';
+export const APP_VERSION = '0.2.7';

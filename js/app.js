@@ -3,7 +3,7 @@
 import { h, toast } from './ui.js';
 import { store } from './store.js';
 import { route, start, go } from './router.js';
-import { DEMO, ALLOW_SIGNUP } from './config.js';
+import { DEMO } from './config.js';
 import { requireUnlock, lockEnabled } from './lock.js';
 import { HomeScreen } from './screens/home.js';
 import { SearchScreen } from './screens/search.js';
@@ -23,11 +23,10 @@ function loginScreen() {
   return new Promise((resolve) => {
     const email = h('input', { type: 'email', placeholder: 'Email', autocomplete: 'username' });
     const pass = h('input', { type: 'password', placeholder: 'Password', autocomplete: 'current-password' });
-    const go_ = async (signup) => {
+    const go_ = async () => {
       try {
-        // supabase-js treats an empty email as an anonymous sign-in and shows a confusing error
+        // an empty email would otherwise reach supabase-js as an anonymous sign-in
         if (!email.value.trim() || !pass.value) { toast('Enter your email and password.', 'red'); return; }
-        if (signup) { await store.backend.signUp(email.value.trim(), pass.value); toast('Account created. Check your email if confirmation is on, then sign in.'); return; }
         await store.backend.signIn(email.value.trim(), pass.value);
         resolve();
       } catch (e) { toast(e.message, 'red'); }
@@ -35,8 +34,7 @@ function loginScreen() {
     app.replaceChildren(h('div', { class: 'login' },
       h('h1', {}, 'Sales'), h('p', { class: 'hint' }, 'Sign in once on each device.'),
       email, pass,
-      h('button', { class: 'btn primary wide', onclick: () => go_(false) }, 'Sign in'),
-      ALLOW_SIGNUP ? h('button', { class: 'link', onclick: () => go_(true) }, 'Create account (first time only)') : null));
+      h('button', { class: 'btn primary wide', onclick: () => go_() }, 'Sign in')));
   });
 }
 

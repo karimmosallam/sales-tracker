@@ -30,6 +30,9 @@ const COMPUTED = { quotation_revisions: ['net_value'] };
 
 const CACHE_KEY = 'st-cache-v1';
 const DEMO_KEY = 'st-demo-v1';
+// Where supabase-js keeps the login on this device. Same as its default name, so existing logins stay valid.
+export const AUTH_KEY = SUPABASE_URL ? `sb-${new URL(SUPABASE_URL).hostname.split('.')[0]}-auth-token` : '';
+const SIGN_OUT_WAIT = 5000; // ms to wait for the server before signing out on this device anyway
 
 const DEFAULT_SETTINGS = {
   base_currency: 'EGP', target_basis: 'invoiced', default_follow_up: '1w', stale_days: 14,
@@ -56,23 +59,50 @@ function clean(table, row) {
 }
 
 // ---------------- Supabase backend ----------------
-class SupabaseBackend {
+export class SupabaseBackend {
   async init() {
     const { createClient } = await import(SUPABASE_LIB);
     this.sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      auth: { persistSession: true, autoRefreshToken: true },
+      auth: { persistSession: true, autoRefreshToken: true, storageKey: AUTH_KEY },
     });
   }
-  async session() { return (await this.sb.auth.getSession()).data.session; }
+  /**
+   * The login on this device. The access token lasts about an hour and needs the network to renew, so
+   * supabase-js reports no session when it is expired and the network is down. The stored login then still
+   * says who the user is, which is enough to open the offline copy. A login the server refuses is not used.
+   */
+  async session() {
+    if (!navigator.onLine) return this.storedSession();
+    const { data, error } = await this.sb.auth.getSession();
+    if (data.session) return data.session;
+    return error?.name === 'AuthRetryableFetchError' ? this.storedSession() : null;
+  }
+  storedSession() {
+    try {
+      const s = JSON.parse(localStorage.getItem(AUTH_KEY) || 'null');
+      return s?.user?.id && s.refresh_token ? s : null;
+    } catch { return null; }
+  }
   async signIn(email, password) {
     const { error } = await this.sb.auth.signInWithPassword({ email, password });
     if (error) throw error;
   }
-  async signUp(email, password) {
-    const { error } = await this.sb.auth.signUp({ email, password });
-    if (error) throw error;
+  // Always signs out on this device. supabase-js keeps the login when the server cannot be reached,
+  // so the login and the offline copy are removed here whatever the server call did.
+  async signOut() {
+    let timer;
+    try {
+      if (navigator.onLine) {
+        await Promise.race([this.sb.auth.signOut(), new Promise((res) => { timer = setTimeout(res, SIGN_OUT_WAIT); })]);
+      }
+    } catch (e) {
+      console.warn('Server sign-out failed; signed out on this device', e);
+    } finally {
+      clearTimeout(timer);
+      localStorage.removeItem(AUTH_KEY);
+      localStorage.removeItem(CACHE_KEY);
+    }
   }
-  async signOut() { await this.sb.auth.signOut(); }
 
   /** includeDeleted: soft-deleted rows too (backup needs them, or a live row could point at a missing parent). */
   async selectAll(table, { includeDeleted = false } = {}) {
@@ -125,6 +155,8 @@ class SupabaseBackend {
     }
   }
   async getSettings() {
+    // Without this, supabase-js first retries an expired login for about 25 seconds.
+    if (!navigator.onLine) throw new Error('You are offline.');
     await this.sb.rpc('seed_defaults');
     const { data, error } = await this.sb.from('settings').select('*').single();
     if (error) throw error;
@@ -163,7 +195,6 @@ class LocalBackend {
   persist() { localStorage.setItem(DEMO_KEY, JSON.stringify(this.db)); }
   async session() { return { user: { id: 'demo', email: 'demo@local' } }; }
   async signIn() {}
-  async signUp() {}
   async signOut() {}
   async selectAll(table, { includeDeleted = false } = {}) { return this.db[table].filter((r) => includeDeleted || !r.deleted_at); }
   _calc(table, r) {
@@ -231,6 +262,7 @@ export const store = {
   writes: 0,
   loadSeq: 0,
   async loadAll({ again = true } = {}) {
+    this.uid = (await this.backend.session().catch(() => null))?.user?.id; // owner of the offline copy
     const seq = ++this.loadSeq;
     const writesAtStart = this.writes;
     let settings, results;
@@ -240,8 +272,10 @@ export const store = {
     } catch (e) {
       if (seq !== this.loadSeq) return;
       if (this.ready) { this.online = false; this.emit(); return; } // keep what is on screen
+      // The offline copy is only for the user who saved it; anything else (or an old copy without an owner) is ignored.
       const cache = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
-      if (!cache) throw e;
+      const uid = (await this.backend.session().catch(() => null))?.user?.id;
+      if (!cache || !uid || cache.uid !== uid) throw e;
       this.settings = cache.settings;
       this.data = { ...Object.fromEntries(TABLES.map((t) => [t, []])), ...cache.data };
       this.online = false;
@@ -266,7 +300,8 @@ export const store = {
   /** Offline copy. A full browser storage is reported, never mistaken for a network error. */
   writeCache() {
     try {
-      localStorage.setItem(CACHE_KEY, JSON.stringify({ at: now(), settings: this.settings, data: this.data }));
+      if (!this.uid) return; // no signed-in user known: do not keep a copy nobody can be matched to
+      localStorage.setItem(CACHE_KEY, JSON.stringify({ at: now(), uid: this.uid, settings: this.settings, data: this.data }));
       this.cacheProblem = null;
     } catch (e) {
       this.cacheProblem = 'The offline copy is too big for this browser. Data is safe online.';
