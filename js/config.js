@@ -10,4 +10,4 @@ export const VAPID_PUBLIC_KEY = '';    // from `npx web-push generate-vapid-keys
 export const ALLOW_SIGNUP = false;
 
 export const DEMO = !SUPABASE_URL;
-export const APP_VERSION = '0.2.4';
+export const APP_VERSION = '0.2.5';
