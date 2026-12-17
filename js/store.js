@@ -271,16 +271,10 @@ export const store = {
       results = await Promise.all(TABLES.map((t) => this.backend.selectAll(t)));
     } catch (e) {
       if (seq !== this.loadSeq) return;
-      if (this.ready) { this.online = false; this.emit(); return; } // keep what is on screen
-      // The offline copy is only for the user who saved it; anything else (or an old copy without an owner) is ignored.
-      const cache = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+      if (this.ready) { this.online = false; this.emit({ refresh: true }); return; } // keep what is on screen
       const uid = (await this.backend.session().catch(() => null))?.user?.id;
-      if (!cache || !uid || cache.uid !== uid) throw e;
-      this.settings = cache.settings;
-      this.data = { ...Object.fromEntries(TABLES.map((t) => [t, []])), ...cache.data };
+      if (!this.readCache(uid)) throw e;
       this.online = false;
-      this.cacheTime = cache.at;
-      this.ready = true;
       this.emit();
       return;
     }
@@ -294,13 +288,38 @@ export const store = {
     this.online = true;
     this.ready = true;
     this.writeCache();
-    this.emit();
+    this.emit({ refresh: true });
+  },
+
+  /**
+   * Fast start: show the offline copy of the login stored on this device, without any network call.
+   * Returns false when there is no such copy (always in demo mode); the caller then waits for loadAll().
+   */
+  openCopy() {
+    const uid = this.backend.storedSession?.()?.user.id;
+    if (!this.readCache(uid)) return false;
+    this.uid = uid;
+    return true;
+  },
+
+  /** The offline copy is only for the user who saved it; anything else (or an old copy without an owner) is ignored. */
+  readCache(uid) {
+    let cache = null;
+    try { cache = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null'); } catch { /* damaged copy: same as none */ }
+    if (!uid || cache?.uid !== uid || !cache.settings || !cache.data) return false;
+    this.settings = { ...DEFAULT_SETTINGS, ...cache.settings };
+    this.data = { ...Object.fromEntries(TABLES.map((t) => [t, []])), ...cache.data };
+    this.cacheTime = cache.at;
+    this.ready = true;
+    return true;
   },
 
   /** Offline copy. A full browser storage is reported, never mistaken for a network error. */
   writeCache() {
     try {
       if (!this.uid) return; // no signed-in user known: do not keep a copy nobody can be matched to
+      // Signed out while a load was still running: do not bring the removed copy back.
+      if (this.backend.storedSession && this.backend.storedSession()?.user.id !== this.uid) return;
       localStorage.setItem(CACHE_KEY, JSON.stringify({ at: now(), uid: this.uid, settings: this.settings, data: this.data }));
       this.cacheProblem = null;
     } catch (e) {
@@ -434,5 +453,6 @@ export const store = {
     this.emit();
   },
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); },
-  emit() { for (const fn of this.listeners) fn(); },
+  /** refresh: true = data was reloaded in the background, not changed by something the user just did. */
+  emit(info = {}) { for (const fn of this.listeners) fn(info); },
 };

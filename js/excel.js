@@ -37,6 +37,9 @@ export async function importWorkbook(file) {
   }
   if (!Object.keys(input).length) return toast('No known sheets found. Use the template.', 'red');
 
+  // The screen may still show the offline copy: match against fresh data, or rows added on another device come in twice.
+  await store.loadAll();
+
   // Step 1: which employer do these rows belong to?
   const emps = store.list('employers');
   const pick = h('select', {}, emps.map((e) => h('option', { value: e.id, selected: e.id === store.settings.current_employer_id }, e.name)));

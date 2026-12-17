@@ -2,7 +2,7 @@
 
 import { h, toast } from './ui.js';
 import { store } from './store.js';
-import { route, start, go } from './router.js';
+import { route, start, stop, go } from './router.js';
 import { DEMO } from './config.js';
 import { requireUnlock, lockEnabled } from './lock.js';
 import { HomeScreen } from './screens/home.js';
@@ -18,6 +18,7 @@ import { SettingsScreen } from './screens/settings.js';
 import { MoreScreen } from './screens/more.js';
 
 const app = document.getElementById('app');
+const splashHTML = app.innerHTML; // splash markup from index.html, kept before the first render replaces it
 
 function loginScreen() {
   return new Promise((resolve) => {
@@ -61,14 +62,40 @@ function routes() {
   route('/more', MoreScreen);
 }
 
+/** The app opened from the offline copy: check the login and get fresh data without blocking the screen. */
+async function refresh() {
+  let session;
+  try { session = await store.session(); } catch { session = store.backend.storedSession(); }
+  if (!session) { // the server refused the login: close the data and ask to sign in, as at a normal start
+    stop();
+    document.body.classList.remove('ready');
+    document.querySelectorAll('.sheet-back').forEach((s) => s.remove());
+    await loginScreen();
+    location.reload();
+    return;
+  }
+  await store.loadAll();
+  firstRun();
+}
+
+function firstRun() {
+  if (!store.list('employers').length) { toast('Start by adding your employer'); go('/settings'); }
+}
+
 async function boot() {
+  let fromCopy = false;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   try {
     await store.init();
-    if (!DEMO && !(await store.session())) await loginScreen();
+    // Same user's offline copy on this device: show it at once (after the PIN), refresh below.
+    // Without one: check the login and wait for the network.
+    fromCopy = store.openCopy();
+    if (!fromCopy && !DEMO && !(await store.session())) await loginScreen();
     await requireUnlock();
-    app.replaceChildren(h('p', { class: 'hint center' }, 'Loading…'));
-    await store.loadAll();
+    if (!fromCopy) {
+      app.innerHTML = splashHTML;
+      await store.loadAll();
+    }
   } catch (e) {
     app.replaceChildren(h('div', { class: 'card warn' }, h('p', {}, `Could not start: ${e.message}`), h('button', { class: 'btn', onclick: () => location.reload() }, 'Try again')));
     return;
@@ -76,7 +103,8 @@ async function boot() {
   document.body.classList.add('ready');
   routes();
   start(app);
-  if (!store.list('employers').length) { toast('Start by adding your employer'); go('/settings'); }
+  if (fromCopy) refresh().catch((e) => console.warn('Background refresh failed', e));
+  else firstRun();
 
   // Coming back to the app: PIN again if the lock is on and the app was away for more than a minute,
   // then refresh (data may have changed on the laptop).
