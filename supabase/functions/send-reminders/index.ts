@@ -30,7 +30,7 @@ webpush.setVapidDetails(
 function localNow(tz: string) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", hour12: false, weekday: "short",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23", weekday: "short",
   }).formatToParts(new Date());
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
   const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(get("weekday"));
@@ -80,11 +80,13 @@ async function release(userId: string, kind: string, date: string) {
 }
 
 /** Sends to every device of the user. Returns how many devices accepted it. */
-async function sendToUser(userId: string, payload: Record<string, unknown>): Promise<number> {
+async function sendToUser(userId: string, payload: Record<string, unknown>, r: Record<string, unknown> = {}): Promise<number> {
   const { data: subs, error } = await db.from("push_subscriptions").select("*")
     .eq("user_id", userId).is("deleted_at", null);
   if (error) console.error("push_subscriptions query failed", error.message);
   let ok = 0;
+  r.devices = (subs ?? []).length;
+  if (error) r.subError = error.message;
   for (const s of subs ?? []) {
     try {
       await webpush.sendNotification(
@@ -96,6 +98,7 @@ async function sendToUser(userId: string, payload: Record<string, unknown>): Pro
     } catch (e) {
       const code = (e as { statusCode?: number }).statusCode;
       console.error("push send failed", code, (e as Error).message);
+      r.sendError = `${code ?? ""} ${(e as Error).message}`.slice(0, 200);
       // 404/410 = subscription gone (app removed or permission revoked): soft delete it.
       if (code === 404 || code === 410) {
         await db.from("push_subscriptions").update({ deleted_at: new Date().toISOString() }).eq("id", s.id);
@@ -114,27 +117,36 @@ Deno.serve(async (req) => {
   const { data: users, error } = await db.from("settings").select("*");
   if (error) console.error("settings query failed", error.message);
   let sent = 0;
+  const report: Record<string, unknown>[] = []; // shown in the response (protected by CRON_SECRET) to see why nothing was sent
   for (const s of users ?? []) {
     const now = localNow(s.timezone ?? "Africa/Cairo");
+    const r: Record<string, unknown> = { tz: s.timezone, localDate: now.date, localMinutes: now.minutes, morningTime: s.morning_time, weekday: now.weekday };
+    report.push(r);
 
     // Morning summary: first run at or after morning_time, once per day.
-    if (now.minutes >= toMin(s.morning_time) && await claim(s.user_id, "morning", now.date)) {
+    // The day is claimed only when there is something to send, so adding a follow-up later today still works.
+    if (now.minutes < toMin(s.morning_time)) r.morning = "too early";
+    else {
       const items = await dueItems(s.user_id, now.date);
-      if (items.length) {
+      r.dueItems = items.length;
+      if (!items.length) r.morning = "nothing due";
+      else if (!await claim(s.user_id, "morning", now.date)) r.morning = "already sent today";
+      else {
         const overdue = items.filter((i) => i.date < now.date).length;
         const title = `${items.length} follow-up${items.length > 1 ? "s" : ""} today` + (overdue ? `, ${overdue} overdue` : "");
-        const body = items.slice(0, 3).map((i) => i.title).join(" Â· ");
-        if (await sendToUser(s.user_id, { title, body, url: "./#/home" })) sent++;
-        else await release(s.user_id, "morning", now.date);
+        const body = items.slice(0, 3).map((i) => i.title).join(" · ");
+        const n = await sendToUser(s.user_id, { title, body, url: "./#/home" }, r);
+        if (n) { sent++; r.morning = "sent to " + n; }
+        else { await release(s.user_id, "morning", now.date); r.morning = "send failed, will retry"; }
       }
     }
 
     // Friday review (or the day set in settings).
     if (now.weekday === s.review_day && now.minutes >= toMin(s.review_time) &&
         await claim(s.user_id, "review", now.date)) {
-      if (await sendToUser(s.user_id, { title: "Weekly review", body: "See what moved and what is stuck this week.", url: "./#/review" })) sent++;
+      if (await sendToUser(s.user_id, { title: "Weekly review", body: "See what moved and what is stuck this week.", url: "./#/review" }, r)) sent++;
       else await release(s.user_id, "review", now.date);
     }
   }
-  return Response.json({ ok: true, sent });
+  return Response.json({ ok: true, sent, report });
 });
