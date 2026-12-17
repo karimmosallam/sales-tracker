@@ -10,4 +10,4 @@ export const VAPID_PUBLIC_KEY = '';    // from `npx web-push generate-vapid-keys
 // and "Allow new users to sign up" stays off in Authentication > Sign In / Providers.
 
 export const DEMO = !SUPABASE_URL;
-export const APP_VERSION = '0.2.9';
+export const APP_VERSION = '0.2.10';

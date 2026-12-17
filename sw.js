@@ -1,12 +1,12 @@
 // Service worker: caches the app shell for fast start and offline reading, and shows push notifications.
 // Bump VERSION on every release so phones pick up the new files.
 
-const VERSION = 'st-v0.2.9';
+const VERSION = 'st-v0.2.10';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/styles.css',
   './js/app.js', './js/config.js', './js/store.js', './js/ui.js', './js/forms.js', './js/models.js',
   './js/lists.js', './js/dates.js', './js/money.js', './js/due.js', './js/router.js', './js/push.js',
-  './js/lock.js', './js/excel.js', './js/xlsxmap.js',
+  './js/lock.js', './js/theme.js', './js/excel.js', './js/xlsxmap.js',
   './js/screens/actions.js', './js/screens/home.js', './js/screens/search.js', './js/screens/projects.js',
   './js/screens/quotes.js', './js/screens/money.js', './js/screens/contacts.js', './js/screens/competitors.js',
   './js/screens/activities.js', './js/screens/review.js', './js/screens/settings.js', './js/screens/more.js',

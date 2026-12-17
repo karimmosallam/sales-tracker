@@ -67,7 +67,7 @@
 
 /* Dark mode colours */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     /* Page */
     --bg: #000000;
     --card: #1C1C1E;
@@ -112,6 +112,53 @@
     --select-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%238D8D93' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5 6 6.5l5-5'/%3E%3C/svg%3E");
   }
 }
+/* Forced by the Appearance setting (Settings) */
+:root[data-theme="dark"] {
+  /* Page */
+  --bg: #000000;
+  --card: #1C1C1E;
+  --sheet-bg: #1C1C1E;
+  --text: #FFFFFF;
+  --muted: #8D8D93;
+  --line: rgba(84,84,88,.65);
+  --chev: #5A5A5E;
+  --press: #2C2C2E;
+  /* Main colour (buttons, links, selected tab) */
+  --accent: #3DBE7F;
+  --accent-l: rgba(61,190,127,.18);
+  --accent-t: #5BD195;
+  --on-accent: #04150C;
+  /* Status colours */
+  --green: #30D158;
+  --green-l: rgba(48,209,88,.18);
+  --amber: #FF9F0A;
+  --amber-l: rgba(255,159,10,.18);
+  --red: #FF453A;
+  --red-l: rgba(255,69,58,.18);
+  /* Inputs, filters, bars */
+  --input-bg: #2C2C2E;
+  --search-bg: rgba(118,118,128,.24);
+  --chip-bg: rgba(118,118,128,.24);
+  --seg-on: #636366;
+  --track: rgba(118,118,128,.32);
+  --bar-bg: rgba(22,22,22,.94);
+  --tab-off: #7C7C80;
+  /* Home money bars: PO value, Invoiced, Collected */
+  --c-po: #3DBE7F;
+  --c-invoiced: #FFD60A;
+  --c-collected: #64D2FF;
+  /* Pop-up message */
+  --toast-bg: rgba(58,58,60,.94);
+  --toast-text: #FFFFFF;
+  /* App icon on the start screen */
+  --icon-bg: #1F7A4D;
+  --icon-hi: #FFFFFF;
+  /* Small icons (search, dropdown arrow) */
+  --search-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238D8D93' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5 20 20'/%3E%3C/svg%3E");
+  --select-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%238D8D93' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5 6 6.5l5-5'/%3E%3C/svg%3E");
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 /* ===================== END OF CONTROL PANEL ===================== */
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }

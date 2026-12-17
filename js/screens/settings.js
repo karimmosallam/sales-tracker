@@ -1,6 +1,6 @@
 // Settings: employer, target, preferences, notifications, app lock, lists, import/export.
 
-import { h, header, row, section, button, toast, empty, sheet } from '../ui.js';
+import { h, header, row, section, button, toast, empty, sheet, chips } from '../ui.js';
 import { store } from '../store.js';
 import { editRecord } from '../forms.js';
 import { full } from '../money.js';
@@ -60,6 +60,9 @@ export function SettingsScreen() {
       h('p', {}, 'This device: ', pushInfo),
       button('Turn on notifications on this device', async () => { try { await enablePush(); toast('Notifications on'); pushInfo.textContent = await pushState(); } catch (e) { toast(e.message, 'red'); } }, 'btn small'),
       h('p', { class: 'hint' }, 'On iPhone this works only from the app added to the Home Screen.')),
+
+    section('Appearance (this device)',
+      pref('Theme', chips([{ value: 'auto', label: 'Automatic' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }], window.currentTheme ? window.currentTheme() : 'auto', (v) => window.applyTheme?.(v)))),
 
     section('App lock (this device, optional)',
       h('p', { class: 'hint' }, lockEnabled() ? 'PIN on. Asked when the app opens and when you come back after a minute.' : 'Off'),
