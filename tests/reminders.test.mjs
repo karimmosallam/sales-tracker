@@ -79,27 +79,37 @@ test('the next run after a failed read sends normally', async () => {
   assert.equal(good.pushLog.length, 1);
 });
 
-test('"already sent today" only when push_log has the row; other push_log errors are reported', async () => {
+test('"already sent today" only when the insert hits the unique key (push_log has the row)', async () => {
   const dup = fakeDb({ pushLog: [{ kind: 'morning', sent_on: '2026-12-17' }] });
-  const p1 = mkPush();
-  const r1 = await runReminders({ db: dup, push: p1.push, now: NOW, log: () => {} });
-  assert.equal(r1.report[0].morning, 'already sent today');
-  assert.equal(p1.sent.length, 0);
-
-  const broken = fakeDb({ fail: { push_log: true } }); // reading push_log fails
-  const p2 = mkPush();
-  const r2 = await runReminders({ db: broken, push: p2.push, now: NOW, log: () => {} });
-  assert.notEqual(r2.report[0].morning, 'already sent today');
-  assert.equal(r2.report[0].pushLogError, 'push_log down');
-  assert.equal(p2.sent.length, 0);
+  const p = mkPush();
+  const r = await runReminders({ db: dup, push: p.push, now: NOW, log: () => {} });
+  assert.equal(r.report[0].morning, 'already sent today');
+  assert.equal(p.sent.length, 0);
 });
 
-test('push is sent but the push_log write fails: counted as sent and the error is reported', async () => {
+test('insert failure (not a duplicate): nothing is sent, error in the report, not called "already sent today"', async () => {
   const db = fakeDb({ failInsertCode: '42501' });
   const p = mkPush();
   const res = await runReminders({ db, push: p.push, now: NOW, log: () => {} });
-  assert.equal(res.sent, 1);
+  assert.equal(res.sent, 0);
+  assert.equal(p.sent.length, 0);
+  assert.equal(db.pushLog.length, 0);
   assert.equal(res.report[0].pushLogError, 'push_log insert failed');
+  assert.notEqual(res.report[0].morning, 'already sent today');
+  assert.match(res.report[0].morning, /push_log write failed/);
+});
+
+test('two runs at the same moment send once', async () => {
+  const db = fakeDb();
+  const p = mkPush(async () => { await new Promise((r) => setTimeout(r, 5)); });
+  const [a, b] = await Promise.all([
+    runReminders({ db, push: p.push, now: NOW, log: () => {} }),
+    runReminders({ db, push: p.push, now: NOW, log: () => {} }),
+  ]);
+  assert.equal(p.sent.length, 1);
+  assert.equal(a.sent + b.sent, 1);
+  assert.deepEqual([a.report[0].morning, b.report[0].morning].sort(), ['already sent today', 'sent to 1']);
+  assert.equal(db.pushLog.length, 1);
 });
 
 test('happy path sends once, second run says already sent today', async () => {
@@ -123,13 +133,15 @@ test('too early in Cairo time is not sent (uses the user time zone, not UTC)', a
   assert.equal(p.sent.length, 0);
 });
 
-test('a push that fails on every device writes no push_log row, so the next run retries', async () => {
+test('send failure deletes the push_log row, so the next run retries', async () => {
   const db = fakeDb();
   const p = mkPush(async () => { throw Object.assign(new Error('boom'), { statusCode: 500 }); });
   const res = await runReminders({ db, push: p.push, now: NOW, log: () => {} });
   assert.equal(res.sent, 0);
   assert.equal(db.pushLog.length, 0);
   assert.equal(res.report[0].morning, 'send failed, will retry');
+  const i = db.calls.indexOf('insert:push_log');
+  assert.ok(i >= 0 && db.calls.indexOf('delete:push_log') > i, 'row was inserted, then deleted');
 });
 
 test('a failed devices read: error reported, nothing sent, push_log NOT written, next run still sends', async () => {

@@ -2,12 +2,11 @@
 // index.ts wires it to Supabase and web-push.
 //
 // Rules:
-// - If any read fails (settings, quotes, projects, activities, push_log, push devices), put the error in the report
+// - If any read fails (settings, quotes, projects, activities, push devices), put the error in the report
 //   and send nothing for that user, so the next run (15 minutes later) tries again.
 // - The Weekly review is held back too when the follow-up reads fail.
-// - push_log is written only AFTER the devices were read and at least one push was accepted. A failed read or
-//   a failed send therefore never uses up the day.
-// - "already sent today" is reported only when push_log really has today's row.
+// - Order per push: read devices, insert today's push_log row (the claim), send, delete the row if every send failed.
+//   If the insert fails nothing is sent. A unique violation (23505) means "already sent today".
 
 // deno-lint-ignore-file no-explicit-any
 export type Report = Record<string, unknown>;
@@ -61,19 +60,24 @@ async function dueItems(db: any, userId: string, today: string): Promise<{ items
 
 /**
  * Sends one kind of push (morning / review) at most once a day.
- * Order: check push_log for today -> read devices -> send -> write push_log. Returns a short status for the report.
+ * Order: read devices -> insert today's push_log row (the claim) -> send -> delete the row if every send failed.
+ * push_log has a unique key (user_id, kind, sent_on), so when two runs start at the same moment only one insert wins.
  */
 async function sendOncePerDay(deps: Deps, userId: string, kind: string, date: string, payload: Record<string, unknown>, r: Report): Promise<{ status: string; sent: boolean }> {
   const { db, push, log = console.error } = deps;
-
-  const done = await db.from("push_log").select("id").eq("user_id", userId).eq("kind", kind).eq("sent_on", date);
-  if (done.error) { r.pushLogError = done.error.message; return { status: "push_log read failed, nothing sent, will retry", sent: false }; }
-  if ((done.data ?? []).length) return { status: "already sent today", sent: false };
 
   const { data: subs, error } = await db.from("push_subscriptions").select("*").eq("user_id", userId).is("deleted_at", null);
   if (error) { r.subError = error.message; return { status: "devices read failed, nothing sent, will retry", sent: false }; }
   r.devices = (subs ?? []).length;
   if (!subs?.length) return { status: "no devices, will retry", sent: false };
+
+  // Claim the day. 23505 = unique violation = push_log really has today's row.
+  const ins = await db.from("push_log").insert({ user_id: userId, kind, sent_on: date });
+  if (ins.error) {
+    if (ins.error.code === "23505") return { status: "already sent today", sent: false };
+    r.pushLogError = ins.error.message;
+    return { status: "push_log write failed, nothing sent, will retry", sent: false };
+  }
 
   let ok = 0;
   for (const s of subs) {
@@ -90,11 +94,12 @@ async function sendOncePerDay(deps: Deps, userId: string, kind: string, date: st
       }
     }
   }
-  if (!ok) return { status: "send failed, will retry", sent: false };
-
-  // Only now is the day used up.
-  const ins = await db.from("push_log").insert({ user_id: userId, kind, sent_on: date });
-  if (ins.error && ins.error.code !== "23505") r.pushLogError = ins.error.message; // sent, but the log write failed
+  if (!ok) {
+    // Nothing reached any device: give the day back so the next run tries again.
+    const del = await db.from("push_log").delete().eq("user_id", userId).eq("kind", kind).eq("sent_on", date);
+    if (del.error) r.releaseError = del.error.message;
+    return { status: "send failed, will retry", sent: false };
+  }
   return { status: `sent to ${ok}`, sent: true };
 }
 
