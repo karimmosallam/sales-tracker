@@ -10,4 +10,4 @@ export const VAPID_PUBLIC_KEY = 'BCh4NX1i4wyjxjm86gDx_MbkGI9xkTR5Bu6JOb4m0EwkKEz
 // and "Allow new users to sign up" stays off in Authentication > Sign In / Providers.
 
 export const DEMO = !SUPABASE_URL;
-export const APP_VERSION = '0.2.14';
+export const APP_VERSION = '0.2.15';

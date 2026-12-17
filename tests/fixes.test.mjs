@@ -69,7 +69,7 @@ test('on-hold items come back on their "check again" date', async () => {
   const due = dueItems(store).map((d) => d.id);
   assert.ok(due.includes(q.id) && due.includes(p.id));
   assert.ok(!due.includes(later.id));
-  const fn = readFileSync(new URL('../supabase/functions/send-reminders/index.ts', import.meta.url), 'utf8');
+  const fn = readFileSync(new URL('../supabase/functions/send-reminders/core.ts', import.meta.url), 'utf8');
   assert.match(fn, /"negotiation", "on_hold"\]/);
   assert.match(fn, /\.in\("status", \["open", "on_hold"\]\)/);
 });
