@@ -58,6 +58,8 @@ create table if not exists public.settings (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- Daily sentence on Home, one per line (0.2.11).
+alter table public.settings add column if not exists motivation_lines text not null default '';
 alter table public.settings enable row level security;
 drop policy if exists own_rows on public.settings;
 create policy own_rows on public.settings for all using (user_id = auth.uid()) with check (user_id = auth.uid());

@@ -37,7 +37,7 @@ const SIGN_OUT_WAIT = 5000; // ms to wait for the server before signing out on t
 const DEFAULT_SETTINGS = {
   base_currency: 'EGP', target_basis: 'invoiced', default_follow_up: '1w', stale_days: 14,
   morning_time: '08:00', review_day: 5, review_time: '17:00', timezone: 'Africa/Cairo',
-  current_employer_id: null,
+  current_employer_id: null, motivation_lines: '',
 };
 
 const DEFAULT_AREAS = [
@@ -190,6 +190,7 @@ class LocalBackend {
       this.db.areas = DEFAULT_AREAS.map(([name, region], i) => ({ id: uuid(), name, region, sort: i, created_at: now(), updated_at: now() }));
     }
     this.db.settings ||= { user_id: 'demo', ...DEFAULT_SETTINGS };
+    this.db.settings.motivation_lines ??= ''; // demo data saved before 0.2.11
     this.persist();
   }
   persist() { localStorage.setItem(DEMO_KEY, JSON.stringify(this.db)); }

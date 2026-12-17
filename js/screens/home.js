@@ -5,7 +5,7 @@ import { store } from '../store.js';
 import { go } from '../router.js';
 import { dashboard, compact, full } from '../money.js';
 import { dueItems } from '../due.js';
-import { relative, today } from '../dates.js';
+import { relative, today, dailyLine } from '../dates.js';
 import { searchBox, resultsView } from './search.js';
 import { newQuote, logActivity, newProject } from './actions.js';
 
@@ -30,6 +30,7 @@ export function HomeScreen() {
     store.settings, year, empId);
   const due = dueItems(store);
   const t = today();
+  const line = dailyLine(store.settings.motivation_lines, t);
 
   const main = h('div', {},
     h('section', { class: 'card target' },
@@ -60,7 +61,9 @@ export function HomeScreen() {
     main.hidden = !!v.trim();
     results.replaceChildren(v.trim() ? resultsView(v) : '');
   });
-  return h('div', {}, h('header', { class: 'top home' }, h('h1', {}, 'Sales')), box, results, main);
+  return h('div', {}, h('header', { class: 'top home' }, h('h1', {}, 'Sales')),
+    line ? h('p', { class: 'hint', dir: 'auto', style: { fontStyle: 'italic' } }, line) : null,
+    box, results, main);
 }
 
 function subFor(it) {

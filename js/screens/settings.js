@@ -49,6 +49,10 @@ export function SettingsScreen() {
       s.current_employer_id ? button(target ? 'Edit target' : 'Set target', () => editRecord('targets', target || { employer_id: s.current_employer_id, year }, { title: `Target ${year}` }), 'btn small') : empty('Choose the current employer first.'),
       pref('Count achievement on', select(s.target_basis, [['invoiced', 'Invoices'], ['po', 'POs'], ['collected', 'Collections']], (v) => save({ target_basis: v })))),
 
+    section('My sentences',
+      h('p', { class: 'hint' }, 'One per line. Home shows one each day.'),
+      h('textarea', { rows: 5, dir: 'auto', 'aria-label': 'My sentences', onchange: (e) => save({ motivation_lines: e.target.value }) }, s.motivation_lines || '')),
+
     section('Follow-ups',
       pref('Default follow-up for new quotes', select(s.default_follow_up, [['3d', '3 days'], ['1w', '1 week'], ['2w', '2 weeks'], ['none', 'None']], (v) => save({ default_follow_up: v }))),
       pref('Mark as stuck after (days)', h('input', { type: 'number', value: s.stale_days, min: 3, onchange: (e) => save({ stale_days: Number(e.target.value) || 14 }) }))),

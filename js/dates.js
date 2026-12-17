@@ -48,6 +48,14 @@ export function inRange(s, start, end) {
   return !!s && s >= start && s <= end;
 }
 
+/** Today's sentence from a text with one sentence per line: the same all day, the next one tomorrow, round and round. '' when empty. */
+export function dailyLine(text, date = today()) {
+  const lines = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return '';
+  const n = daysBetween('2026-01-01', date) % lines.length;
+  return lines[(n + lines.length) % lines.length];
+}
+
 export function yearOf(s) {
   return s ? Number(s.slice(0, 4)) : null;
 }
