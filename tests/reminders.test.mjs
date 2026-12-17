@@ -19,9 +19,9 @@ function fakeDb({ fail = {}, pushLog = [], failInsertCode = null } = {}) {
   const db = {
     pushLog, calls,
     from(table) {
-      let op = 'select', row = null;
+      let op = 'select', row = null; const filt = {};
       const b = {
-        select() { op = 'select'; return b; }, eq() { return b; }, is() { return b; }, lte() { return b; }, in() { return b; },
+        select() { op = 'select'; return b; }, eq(c, v) { filt[c] = v; return b; }, is() { return b; }, lte() { return b; }, in() { return b; },
         insert(r) { op = 'insert'; row = r; return b; },
         delete() { op = 'delete'; return b; }, update() { op = 'update'; return b; },
         then(res, rej) {
@@ -33,6 +33,7 @@ function fakeDb({ fail = {}, pushLog = [], failInsertCode = null } = {}) {
             else if (pushLog.some((x) => x.kind === row.kind && x.sent_on === row.sent_on)) out = { error: { code: '23505', message: 'duplicate' } };
             else { pushLog.push(row); out = { error: null }; }
           } else if (table === 'push_log' && op === 'delete') { pushLog.length = 0; out = { error: null }; }
+          else if (table === 'push_log') out = { data: pushLog.filter((x) => x.kind === filt.kind && x.sent_on === filt.sent_on), error: null };
           else out = { data: tables[table] ?? [], error: null };
           return Promise.resolve(out).then(res, rej);
         },
@@ -85,12 +86,20 @@ test('"already sent today" only when push_log has the row; other push_log errors
   assert.equal(r1.report[0].morning, 'already sent today');
   assert.equal(p1.sent.length, 0);
 
-  const broken = fakeDb({ failInsertCode: '42501' });
+  const broken = fakeDb({ fail: { push_log: true } }); // reading push_log fails
   const p2 = mkPush();
   const r2 = await runReminders({ db: broken, push: p2.push, now: NOW, log: () => {} });
   assert.notEqual(r2.report[0].morning, 'already sent today');
-  assert.equal(r2.report[0].pushLogError, 'push_log insert failed');
+  assert.equal(r2.report[0].pushLogError, 'push_log down');
   assert.equal(p2.sent.length, 0);
+});
+
+test('push is sent but the push_log write fails: counted as sent and the error is reported', async () => {
+  const db = fakeDb({ failInsertCode: '42501' });
+  const p = mkPush();
+  const res = await runReminders({ db, push: p.push, now: NOW, log: () => {} });
+  assert.equal(res.sent, 1);
+  assert.equal(res.report[0].pushLogError, 'push_log insert failed');
 });
 
 test('happy path sends once, second run says already sent today', async () => {
@@ -114,11 +123,54 @@ test('too early in Cairo time is not sent (uses the user time zone, not UTC)', a
   assert.equal(p.sent.length, 0);
 });
 
-test('a push that fails on every device releases the claim so the next run retries', async () => {
+test('a push that fails on every device writes no push_log row, so the next run retries', async () => {
   const db = fakeDb();
   const p = mkPush(async () => { throw Object.assign(new Error('boom'), { statusCode: 500 }); });
   const res = await runReminders({ db, push: p.push, now: NOW, log: () => {} });
   assert.equal(res.sent, 0);
   assert.equal(db.pushLog.length, 0);
   assert.equal(res.report[0].morning, 'send failed, will retry');
+});
+
+test('a failed devices read: error reported, nothing sent, push_log NOT written, next run still sends', async () => {
+  const bad = fakeDb({ fail: { push_subscriptions: true } });
+  const p1 = mkPush();
+  const r1 = await runReminders({ db: bad, push: p1.push, now: NOW, log: () => {} });
+  assert.equal(r1.sent, 0);
+  assert.equal(p1.sent.length, 0);
+  assert.equal(bad.pushLog.length, 0);
+  assert.ok(!bad.calls.includes('insert:push_log'));
+  assert.equal(r1.report[0].subError, 'push_subscriptions down');
+  assert.match(r1.report[0].morning, /devices read failed/);
+
+  const good = fakeDb({ pushLog: bad.pushLog });
+  const p2 = mkPush();
+  const r2 = await runReminders({ db: good, push: p2.push, now: NOW, log: () => {} });
+  assert.equal(r2.sent, 1);
+  assert.equal(good.pushLog.length, 1);
+});
+
+// Friday 2026-12-18, 17:10 Cairo = 15:10 UTC. Review is due (review_day 5, 17:00) and so is the morning summary.
+const FRIDAY = () => new Date('2026-12-18T15:10:00Z');
+
+test('Weekly review is NOT sent when the quotes read fails; error in the report; no push_log row', async () => {
+  const db = fakeDb({ fail: { quotations: true } });
+  const p = mkPush();
+  const res = await runReminders({ db, push: p.push, now: FRIDAY, log: () => {} });
+  assert.equal(res.sent, 0);
+  assert.equal(p.sent.length, 0);
+  assert.equal(db.pushLog.length, 0);
+  assert.match(String(res.report[0].error), /quotations: quotations down/);
+  assert.match(res.report[0].review, /read failed/);
+  assert.ok(!db.calls.includes('insert:push_log'));
+});
+
+test('Weekly review is sent on Friday after 17:00 when reads work, once a day', async () => {
+  const db = fakeDb();
+  const p = mkPush();
+  const r1 = await runReminders({ db, push: p.push, now: FRIDAY, log: () => {} });
+  assert.equal(r1.report[0].review, 'sent to 1');
+  assert.ok(p.sent.some((x) => x.title === 'Weekly review'));
+  const r2 = await runReminders({ db, push: p.push, now: FRIDAY, log: () => {} });
+  assert.equal(r2.report[0].review, 'already sent today');
 });

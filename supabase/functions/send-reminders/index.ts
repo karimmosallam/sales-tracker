@@ -1,4 +1,4 @@
-﻿// Sales Tracker - scheduled push sender (Supabase Edge Function, Deno).
+// Sales Tracker - scheduled push sender (Supabase Edge Function, Deno).
 // Deployed with --no-verify-jwt. Uses npm:web-push@3 (works in Supabase Edge / Deno, sends to Apple web.push.apple.com).
 // The logic lives in core.ts (tested with Node); this file only connects it to Supabase and web-push.
 //
