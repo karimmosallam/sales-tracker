@@ -1,6 +1,5 @@
-// Sales Tracker — scheduled push sender (Supabase Edge Function, Deno).
-// STATUS: logic written (incl. on-hold items, error logs, claim release). Not yet deployed or tested:
-// Claude Code must confirm the web-push library, deploy with --no-verify-jwt and test on the owner's iPhone.
+﻿// Sales Tracker â€” scheduled push sender (Supabase Edge Function, Deno).
+// STATUS: deployed with --no-verify-jwt. Uses npm:web-push@3 (works in Supabase Edge / Deno, sends to Apple web.push.apple.com).
 //
 // Secrets to set (Dashboard > Edge Functions > Secrets, or `supabase secrets set`):
 //   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:<his email>),
@@ -11,8 +10,6 @@
 // The public key also goes into app/js/config.js (VAPID_PUBLIC_KEY).
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-// TODO: confirm the web-push library works in Supabase Edge (Deno). Options:
-//   1) npm:web-push@3   2) jsr:@negrel/webpush   — pick the one that sends to Apple's push service.
 import webpush from "npm:web-push@3";
 
 type Due = { kind: string; title: string; date: string };
@@ -22,10 +19,11 @@ const db = createClient(
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
 );
 
+if (!Deno.env.get("VAPID_PRIVATE_KEY") || !Deno.env.get("VAPID_PUBLIC_KEY") || !Deno.env.get("VAPID_SUBJECT")) console.error("Missing VAPID secrets");
 webpush.setVapidDetails(
-  Deno.env.get("VAPID_SUBJECT")!,
-  Deno.env.get("VAPID_PUBLIC_KEY")!,
-  Deno.env.get("VAPID_PRIVATE_KEY")!,
+  Deno.env.get("VAPID_SUBJECT") ?? "",
+  Deno.env.get("VAPID_PUBLIC_KEY") ?? "",
+  Deno.env.get("VAPID_PRIVATE_KEY") ?? "",
 );
 
 /** Local date "YYYY-MM-DD" and minutes since midnight in a time zone. */
@@ -92,6 +90,7 @@ async function sendToUser(userId: string, payload: Record<string, unknown>): Pro
       await webpush.sendNotification(
         { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
         JSON.stringify(payload),
+        { TTL: 86400, urgency: "normal" },
       );
       ok++;
     } catch (e) {
@@ -124,7 +123,7 @@ Deno.serve(async (req) => {
       if (items.length) {
         const overdue = items.filter((i) => i.date < now.date).length;
         const title = `${items.length} follow-up${items.length > 1 ? "s" : ""} today` + (overdue ? `, ${overdue} overdue` : "");
-        const body = items.slice(0, 3).map((i) => i.title).join(" · ");
+        const body = items.slice(0, 3).map((i) => i.title).join(" Â· ");
         if (await sendToUser(s.user_id, { title, body, url: "./#/home" })) sent++;
         else await release(s.user_id, "morning", now.date);
       }
