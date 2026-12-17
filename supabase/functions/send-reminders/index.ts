@@ -116,6 +116,8 @@ Deno.serve(async (req) => {
   }
   const { data: users, error } = await db.from("settings").select("*");
   if (error) console.error("settings query failed", error.message);
+  if (error) return Response.json({ ok: false, settingsError: error.message }, { status: 500 });
+  if (!users?.length) console.error("settings: no rows");
   let sent = 0;
   const report: Record<string, unknown>[] = []; // shown in the response (protected by CRON_SECRET) to see why nothing was sent
   for (const s of users ?? []) {
@@ -148,5 +150,5 @@ Deno.serve(async (req) => {
       else await release(s.user_id, "review", now.date);
     }
   }
-  return Response.json({ ok: true, sent, report });
+  return Response.json({ ok: true, sent, users: users?.length ?? 0, report });
 });
